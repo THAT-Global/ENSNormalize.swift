@@ -47,12 +47,8 @@ public final class NF: Sendable {
     let ranks: [Cp: Packed]
 
     convenience init() {
-        guard
-            let url = Bundle.module.url(forResource: "nf", withExtension: "bin")
-        else {
-            fatalError("Missing: nf.bin")
-        }
-        self.init(Decoder(try! Data(contentsOf: url)))
+        // THAT fork: embedded bytes, not `Bundle.module` — see EmbeddedData.swift.
+        self.init(Decoder(EmbeddedData.nf))
     }
 
     init(_ decoder: Decoder) {

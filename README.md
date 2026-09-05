@@ -1,4 +1,16 @@
 # ENSNormalize.swift
+
+> **THAT fork** (`THAT-Global/ENSNormalize.swift`, trunk `develop`) of
+> [adraffy/ENSNormalize.swift](https://github.com/adraffy/ENSNormalize.swift).
+> One change: the two data payloads are embedded as Swift source
+> (`Sources/ENSNormalize/Generated/`, produced by `tools/embed-data.py`) instead
+> of an SPM resource bundle, because `Bundle.module` does not exist beside the
+> cross-compiled Android `.so` this package ships inside. The `.bin` files stay
+> checked in as the source of truth and `EmbeddedDataTests` asserts byte
+> identity. To take an upstream update: merge `upstream/main`, run
+> `compress/make.js` if the spec changed, then `python3 tools/embed-data.py`.
+> Consumers pin the `develop` branch, per THAT's dependency policy.
+
 0-dependency [ENSIP-15](https://docs.ens.domains/ensip/15) in Swift
 
 * Reference Implementation: [adraffy/ens-normalize.js](https://github.com/adraffy/ens-normalize.js)

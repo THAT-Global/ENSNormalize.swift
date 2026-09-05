@@ -24,15 +24,8 @@ public final class ENSIP15: Sendable {
     }
 
     convenience init(_ nf: NF) {
-        guard
-            let url = Bundle.module.url(
-                forResource: "spec",
-                withExtension: "bin"
-            )
-        else {
-            fatalError("Missing: spec.bin")
-        }
-        self.init(nf, Decoder(try! Data(contentsOf: url)))
+        // THAT fork: embedded bytes, not `Bundle.module` — see EmbeddedData.swift.
+        self.init(nf, Decoder(EmbeddedData.spec))
     }
 
     public let nf: NF

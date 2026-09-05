@@ -13,9 +13,11 @@ let package = Package(
         .target(
             name: "ENSNormalize",
             path: "Sources/ENSNormalize",
-            resources: [
-                .process("data")
-            ]
+            // THAT fork: the .bin files stay checked in as the source of truth for
+            // tools/embed-data.py, but they are NOT a resource bundle — a bundle
+            // does not exist beside a cross-compiled Android .so. See
+            // Sources/ENSNormalize/EmbeddedData.swift.
+            exclude: ["data"]
         ),
         .testTarget(
             name: "ENSNormalizeTests",
