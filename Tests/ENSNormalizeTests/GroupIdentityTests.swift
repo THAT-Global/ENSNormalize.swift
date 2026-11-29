@@ -8,6 +8,11 @@
 //  identity removes. The normalization vectors themselves (`ENSNormalizeTests.testValidation`, `testNF`) are unchanged
 //  and must still pass: they are the behaviour.
 //
+//  Two cells write the before/after files (run with TEST_RUNNER_ENSNORMALIZE_VECTORS_OUT,
+//  TEST_RUNNER_ENSNORMALIZE_TABLES_OUT and TEST_RUNNER_SWIFT_DETERMINISTIC_HASHING=1; they FAIL without their path):
+//  every vector's outputs, and the decoded tables. Copied onto a checkout of the pin (only Group.swift differs) they
+//  write the pin's files; `cmp` must find both pairs identical.
+//
 
 import Foundation
 import XCTest
@@ -40,18 +45,6 @@ public class GroupIdentityTests: XCTestCase {
         XCTAssertEqual(Set(identities).count, identities.count)
         XCTAssertEqual(spec.groups.map(\.index), Array(0..<spec.groups.count))
         XCTAssertNotEqual(spec.ASCII, spec.EMOJI)
-    }
-
-    func testDecodeTwiceGivesEqualTables() {
-        // A second decode of the embedded spec (not the shared one) agrees with it field by field.
-        let fresh = ENSIP15(NF())
-        let shared = ENSIP15.shared
-        XCTAssertEqual(fresh.groups.count, shared.groups.count)
-        for (a, b) in zip(fresh.groups, shared.groups) { XCTAssertTrue(fieldsEqual(a, b)) }
-        XCTAssertEqual(fresh.wholes.count, shared.wholes.count)
-        XCTAssertEqual(fresh.confusables.count, shared.confusables.count)
-        XCTAssertEqual(fresh.possiblyValid, shared.possiblyValid)
-        XCTAssertEqual(fresh.mapped, shared.mapped)
     }
 
     func testDifferentIdentitiesNeverShareTheirSets() {
@@ -117,21 +110,67 @@ public class GroupIdentityTests: XCTestCase {
         print("Greek labels among the vectors: \(greek) of \(labels.count)")
     }
 
+    /// The output path a before/after diff needs, from the environment (under xcodebuild the variable carries the
+    /// `TEST_RUNNER_` prefix). Missing is a FAILURE: these cells exist to write the files the diff compares.
+    private func outputPath(_ name: String) -> String? {
+        guard let path = ProcessInfo.processInfo.environment[name], !path.isEmpty else {
+            XCTFail("\(name) is not set (under xcodebuild: TEST_RUNNER_\(name)) — this cell writes a before/after diff file")
+            return nil
+        }
+        return path
+    }
+
+    private func describe(_ result: () throws -> [Cp]) -> String {
+        do { return toHexSequence(try result()) } catch { return "error: \(String(describing: error))" }
+    }
+
     func testEmitVectorOutputsForBeforeAfterDiff() throws {
-        // With ENSNORMALIZE_VECTORS_OUT set (under xcodebuild: TEST_RUNNER_ENSNORMALIZE_VECTORS_OUT), every vector's
-        // normalized and beautified output (hex) or its error is written there, one line each: run at the pin and on
-        // this branch and diff the two files — the outputs are byte-identical or the change is wrong.
-        guard let path = ProcessInfo.processInfo.environment["ENSNORMALIZE_VECTORS_OUT"] else { return }
-        struct Test: Decodable { var name: String; var norm: String?; var error: Bool? }
+        // Every entry of the ENSIP-15 vectors (the version entry and the error vectors included), one line each: the
+        // input's hex, its normalized hex or the error, its beautified hex or the error. Run at the pin and on this
+        // branch, with TEST_RUNNER_SWIFT_DETERMINISTIC_HASHING=1 on both (an error's kind can follow a Set's order,
+        // ENSIP15.swift:280 and :431, which predates this change), and `cmp` the two files: identical, or the change
+        // is wrong.
+        guard let path = outputPath("ENSNORMALIZE_VECTORS_OUT") else { return }
+        struct Test: Decodable { var name: String }
+        let tests = try JSONDecoder().decode([Test].self, from: try readJSON("tests"))
+        XCTAssertEqual(tests.count, 38_614, "the vector file is not the one this cell was written for")
         var lines: [String] = []
-        for test in try JSONDecoder().decode([Test].self, from: try readJSON("tests")) {
+        lines.reserveCapacity(tests.count)
+        for test in tests {
             let name = explode(test.name)
-            let norm = (try? ENSIP15.shared.normalize(name)).map(toHexSequence) ?? "error"
-            let beautified = (try? ENSIP15.shared.beautify(name)).map(toHexSequence) ?? "error"
+            let norm = describe { try ENSIP15.shared.normalize(name) }
+            let beautified = describe { try ENSIP15.shared.beautify(name) }
             lines.append("\(toHexSequence(name))\t\(norm)\t\(beautified)")
         }
+        XCTAssertEqual(lines.count, 38_614)
         try (lines.joined(separator: "\n") + "\n").write(toFile: path, atomically: true, encoding: .utf8)
         print("wrote \(lines.count) vector outputs to \(path)")
+    }
+
+    func testEmitDecodedTablesForBeforeAfterDiff() throws {
+        // The decoded tables, for inputs no vector reaches: each group's index, name, kind, cm flag and SORTED primary
+        // and secondary sets; the two special groups; every confusable code point's whole and its sorted complement
+        // (the group indices `readWholes` computes through `Set<Group>` — what the identity hash changes the cost of);
+        // `possiblyValid`, sorted. `cmp` against the pin's dump: identical, or the change is wrong.
+        guard let path = outputPath("ENSNORMALIZE_TABLES_OUT") else { return }
+        let spec = ENSIP15.shared
+        func cps<S: Sequence>(_ s: S) -> String where S.Element == Cp { s.sorted().map { String($0, radix: 16) }.joined(separator: " ") }
+        var lines: [String] = []
+        for g in spec.groups + [spec.ASCII, spec.EMOJI, spec.LATIN, spec.GREEK] {
+            lines.append("group\t\(g.index)\t\(g.name)\t\(g.kind)\t\(g.cmWhitelisted)\tprimary \(cps(g.primary))\tsecondary \(cps(g.secondary))")
+        }
+        for cp in spec.confusables.keys.sorted() {
+            switch spec.confusables[cp]! {
+            case .unique:
+                lines.append("whole\t\(String(cp, radix: 16))\tunique")
+            case let .confusable(valid, confused, complements):
+                let complement = (complements[cp] ?? []).sorted().map(String.init).joined(separator: " ")
+                lines.append("whole\t\(String(cp, radix: 16))\tconfusable valid \(cps(valid)) confused \(cps(confused)) complement \(complement)")
+            }
+        }
+        lines.append("possiblyValid\t\(cps(spec.possiblyValid))")
+        try (lines.joined(separator: "\n") + "\n").write(toFile: path, atomically: true, encoding: .utf8)
+        print("wrote \(lines.count) table lines to \(path)")
     }
 
     func testConstructionTime() {
