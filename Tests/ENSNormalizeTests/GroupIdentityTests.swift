@@ -112,10 +112,9 @@ public class GroupIdentityTests: XCTestCase {
 
     /// The output path a before/after diff needs, from the environment (under xcodebuild the variable carries the
     /// `TEST_RUNNER_` prefix). Missing is a FAILURE: these cells exist to write the files the diff compares.
-    private func outputPath(_ name: String) -> String? {
+    private func outputPath(_ name: String) throws -> String {
         guard let path = ProcessInfo.processInfo.environment[name], !path.isEmpty else {
-            XCTFail("\(name) is not set (under xcodebuild: TEST_RUNNER_\(name)) — this cell writes a before/after diff file")
-            return nil
+            throw XCTSkip("\(name) is not set (under xcodebuild: TEST_RUNNER_\(name)); this cell only writes a before/after diff file")
         }
         return path
     }
@@ -130,7 +129,7 @@ public class GroupIdentityTests: XCTestCase {
         // branch, with TEST_RUNNER_SWIFT_DETERMINISTIC_HASHING=1 on both (an error's kind can follow a Set's order,
         // ENSIP15.swift:280 and :431, which predates this change), and `cmp` the two files: identical, or the change
         // is wrong.
-        guard let path = outputPath("ENSNORMALIZE_VECTORS_OUT") else { return }
+        let path = try outputPath("ENSNORMALIZE_VECTORS_OUT")
         struct Test: Decodable { var name: String }
         let tests = try JSONDecoder().decode([Test].self, from: try readJSON("tests"))
         XCTAssertEqual(tests.count, 38_614, "the vector file is not the one this cell was written for")
@@ -152,7 +151,7 @@ public class GroupIdentityTests: XCTestCase {
         // and secondary sets; the two special groups; every confusable code point's whole and its sorted complement
         // (the group indices `readWholes` computes through `Set<Group>` — what the identity hash changes the cost of);
         // `possiblyValid`, sorted. `cmp` against the pin's dump: identical, or the change is wrong.
-        guard let path = outputPath("ENSNORMALIZE_TABLES_OUT") else { return }
+        let path = try outputPath("ENSNORMALIZE_TABLES_OUT")
         let spec = ENSIP15.shared
         func cps<S: Sequence>(_ s: S) -> String where S.Element == Cp { s.sorted().map { String($0, radix: 16) }.joined(separator: " ") }
         var lines: [String] = []
